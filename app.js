@@ -16,6 +16,9 @@ require('dotenv').config();
 
 const BASE_PATH = process.env.BASE_PATH || '';
 const LIGHTSHOWLOL_DIR = path.join(__dirname, 'lightshow.lol');
+// Built Jekyll wiki (VortexEngine gh-pages docs built with baseurl /wiki)
+const WIKI_DIR = process.env.WIKI_DIR || path.join(__dirname, 'wiki');
+const WIKI_URL = process.env.WIKI_URL || 'https://lightshow.lol/wiki';
 
 // Load build version for cache busting
 let buildVersion = Date.now().toString();
@@ -90,6 +93,18 @@ app.use(BASE_PATH, express.static(path.join(__dirname, 'public'), {
     }
 }));
 
+if (require('fs').existsSync(WIKI_DIR)) {
+  // Jekyll asset names aren't fingerprinted, so keep caching short
+  app.use('/wiki', express.static(WIKI_DIR, {
+    maxAge: '1h',
+    setHeaders: function(res, filePath) {
+      if (filePath.endsWith('.html')) {
+        res.setHeader('Cache-Control', 'no-cache');
+      }
+    }
+  }));
+}
+
 if (require('fs').existsSync(LIGHTSHOWLOL_DIR)) {
   app.use('/', express.static(LIGHTSHOWLOL_DIR));
 }
@@ -137,6 +152,7 @@ app.use((req, res, next) => {
     const lightshowUrl = process.env.LIGHTSHOWLOL_URL || 'https://lightshow.lol';
     res.locals.lightshowUrl = lightshowUrl;
     res.locals.lightshowOrigin = new URL(lightshowUrl).origin;
+    res.locals.wikiUrl = WIKI_URL;
     next();
 });
 

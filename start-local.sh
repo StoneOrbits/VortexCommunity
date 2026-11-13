@@ -4,11 +4,16 @@ set -e
 SCRIPT_DIR="$(cd "$(dirname "$0")" && pwd)"
 PG_CONTAINER="vortex-postgres"
 PG_VOLUME="vortex-postgres-data"
+WIKI_DIR="$SCRIPT_DIR/lightshow.lol/VortexEngineDocs"
+WIKI_IMAGE="vortex-docs"
+WIKI_CONTAINER="vortex-docs-local"
 
 cleanup() {
   echo "Shutting down lightshow.lol dev server..."
   kill "$LIGHTSHOW_PID" 2>/dev/null || true
   wait "$LIGHTSHOW_PID" 2>/dev/null || true
+  echo "Shutting down wiki..."
+  docker rm -f "$WIKI_CONTAINER" >/dev/null 2>&1 || true
 }
 trap cleanup EXIT
 
@@ -59,8 +64,42 @@ echo "Starting lightshow.lol dev server on http://localhost:8000..."
 LIGHTSHOW_PID=$!
 sleep 1
 
+# Start the wiki (Jekyll in Docker) on port 4000
+if [ -d "$WIKI_DIR/docs" ]; then
+  if ! docker image inspect "$WIKI_IMAGE" >/dev/null 2>&1; then
+    echo "Building wiki Docker image ($WIKI_IMAGE)..."
+    docker build -t "$WIKI_IMAGE" "$WIKI_DIR"
+  fi
+  docker rm -f "$WIKI_CONTAINER" >/dev/null 2>&1 || true
+  echo "Starting wiki on http://127.0.0.1:4000/wiki/ (logs: docker logs -f $WIKI_CONTAINER)..."
+  # Built with baseurl /wiki to match production (lightshow.lol/wiki)
+  docker run -d --name "$WIKI_CONTAINER" -p 4000:4000 -p 35729:35729 \
+    -v "$WIKI_DIR/docs:/srv/jekyll" "$WIKI_IMAGE" \
+    bundle exec jekyll serve --host 0.0.0.0 --livereload --baseurl /wiki >/dev/null
+  # Jekyll takes ~10s+ to build; wait so the wiki is up before the sites are
+  echo "Waiting for wiki to finish building..."
+  for _ in $(seq 1 120); do
+    if curl -s -o /dev/null -f http://127.0.0.1:4000/wiki/; then
+      echo "Wiki is ready at http://127.0.0.1:4000/wiki/ (also served by Express at http://localhost:3000/wiki/)"
+      break
+    fi
+    if ! docker ps --format '{{.Names}}' | grep -q "^${WIKI_CONTAINER}$"; then
+      echo "Wiki container exited unexpectedly:"
+      docker logs "$WIKI_CONTAINER" 2>&1 | tail -30
+      break
+    fi
+    sleep 1
+  done
+else
+  echo "No wiki found at $WIKI_DIR — skipping."
+fi
+
 # bundle the css
 bash ./scripts/bundle_css.sh
+
+# Point Express at the locally built wiki and link to the local wiki server
+export WIKI_DIR="$WIKI_DIR/docs/_site"
+export WIKI_URL="http://127.0.0.1:4000/wiki"
 
 echo "Starting Vortex Community server on http://localhost:3000 (community at /community)..."
 npm start
