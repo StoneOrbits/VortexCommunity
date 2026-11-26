@@ -5,6 +5,10 @@ on:
     branches:
       - master
 
+env:
+  # keep in sync with lightshow.lol's deploy workflows
+  EMSDK_VERSION: "7.0.1"
+
 jobs:
   deploy:
     runs-on: ubuntu-latest
@@ -35,8 +39,10 @@ jobs:
       run: |
         git clone https://github.com/emscripten-core/emsdk.git
         cd emsdk
-        ./emsdk install b363a836e75a245c548b7a6a021822d8c9e4c6df
-        ./emsdk activate b363a836e75a245c548b7a6a021822d8c9e4c6df
+        git fetch --tags
+        git checkout "${EMSDK_VERSION}"
+        ./emsdk install "${EMSDK_VERSION}"
+        ./emsdk activate "${EMSDK_VERSION}"
         source ./emsdk_env.sh
 
     # Build using Emscripten
